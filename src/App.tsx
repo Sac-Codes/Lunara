@@ -13,6 +13,7 @@ import { CheckInPage } from './pages/CheckInPage';
 import { HomePage } from './pages/HomePage';
 import { InsightsPage } from './pages/InsightsPage';
 import { JournalPage } from './pages/JournalPage';
+import { LunaraPage } from './pages/LunaraPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -43,6 +44,7 @@ export default function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/check-in" element={<CheckInPage />} />
                 <Route path="/journal" element={<JournalPage />} />
+                <Route path="/lunara" element={<LunaraPage />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/insights" element={<InsightsPage />} />
                 <Route path="/wisdom" element={<WisdomPage />} />

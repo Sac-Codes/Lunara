@@ -19,6 +19,7 @@ import {
 import { WeeklyPulseChart } from '../components/charts/WeeklyPulseChart';
 import { CalmHorizonOrb } from '../components/graphics/LunarArtwork';
 import { AffirmationCard } from '../components/shared/AffirmationCard';
+import { LunaraCharacter } from '../components/shared/LunaraCharacter';
 import { Button } from '../components/ui/Button';
 import { MoodIcon } from '../components/ui/LunaraMark';
 import { DAILY_REFLECTION_NOTES, MOOD_DEFINITIONS, MOOD_MAP } from '../data/sampleJourney';
@@ -30,6 +31,8 @@ import {
   formatShortDay,
   toDateKey,
 } from '../lib/date';
+import { useLunaraPresence } from '../hooks/useLunaraPresence';
+import { useLunaraMode } from '../hooks/useLunaraMode';
 import { useAuth } from '../providers/AuthProvider';
 import { useLunara } from '../providers/LunaraProvider';
 import type { MoodId, WisdomTopic } from '../types/lunara';
@@ -126,6 +129,8 @@ export const HomePage: React.FC = () => {
   const todayCheckIn = checkIns.find((c) => c.date === todayKey);
 
   const timeEnv = useMemo(() => getTimeEnvironment(), []);
+  const lunaraPresence = useLunaraPresence();
+  const { mode: lunaraMode } = useLunaraMode();
   const displayName = profile.displayName.trim() || user?.name?.split(' ')[0] || '';
 
   const dailyMessage = useMemo(() => {
@@ -281,8 +286,8 @@ export const HomePage: React.FC = () => {
           aria-hidden="true"
         />
 
-        <div className="relative z-10 w-full p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl">
+        <div className="relative z-10 grid w-full grid-cols-1 min-[480px]:grid-cols-[minmax(0,1fr)_clamp(11.2rem,55vw,14.7rem)] sm:grid-cols-[minmax(0,1fr)_clamp(16.1rem,43.4vw,22.4rem)] md:grid-cols-[minmax(0,1fr)_clamp(18.5rem,39vw,18.75rem)] lg:grid-cols-[minmax(0,1fr)_clamp(17.25rem,29vw,23rem)] items-center gap-x-3 gap-y-3 sm:gap-x-5 lg:gap-x-8 p-4 min-[360px]:p-5 sm:p-8 lg:p-10">
+          <div className="min-w-0 min-[480px]:col-start-1 min-[480px]:row-start-1">
             <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium text-[#E5D4F7]/90">
               <span>{formatLongDate(todayKey)}</span>
               {todayCheckIn && (
@@ -296,8 +301,8 @@ export const HomePage: React.FC = () => {
               )}
             </div>
 
-            <h1 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[42px] font-medium tracking-tight leading-[1.12] text-white">
-              {timeEnv.greeting}
+            <h1 className="mt-2 font-display text-[clamp(1.65rem,5vw,2.25rem)] lg:text-[42px] font-medium tracking-tight leading-[1.12] text-white">
+              {lunaraPresence.greeting}
               {displayName ? `, ${displayName}` : ''}{' '}
               <span aria-hidden="true" className="inline-block ml-0.5">
                 {timeEnv.symbol}
@@ -305,11 +310,29 @@ export const HomePage: React.FC = () => {
             </h1>
 
             <p className="mt-2.5 text-sm sm:text-base lg:text-[17px] text-[#F2ECF7]/90 leading-relaxed max-w-xl">
-              {profile.showGreetingPrompts ? timeEnv.subtitle : dailyMessage}
+              {profile.showGreetingPrompts ? (
+                <span
+                  key={lunaraPresence.message.id}
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="lunara-message-enter"
+                >
+                  {lunaraPresence.message.text}
+                </span>
+              ) : (
+                dailyMessage
+              )}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <LunaraCharacter
+            mode={lunaraMode}
+            firstGreeting={lunaraPresence.isFirstVisit}
+            onReaction={lunaraPresence.showCharacterMessage}
+            className="relative z-10 aspect-video w-full max-w-[clamp(14rem,72.8vw,15.5rem)] justify-self-center min-[360px]:max-w-[clamp(12.75rem,55vw,14.7rem)] min-[480px]:col-start-2 min-[480px]:row-start-1 min-[480px]:max-w-none min-[480px]:justify-self-end"
+          />
+
+          <div className="flex flex-wrap items-center gap-2.5 min-[480px]:col-span-2 sm:col-span-2 sm:col-start-1 sm:row-start-2">
             <Link to="/check-in">
               <Button
                 variant="primary"

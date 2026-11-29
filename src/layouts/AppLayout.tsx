@@ -14,6 +14,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ const DESKTOP_NAV_ITEMS = [
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, end: false },
   { to: '/insights', label: 'Insights', icon: BarChart3, end: false },
   { to: '/wisdom', label: 'Wisdom', icon: Compass, end: false },
+  { to: '/lunara', label: 'Lunara', icon: Sparkles, end: false },
   { to: '/notifications', label: 'Notifications', icon: Bell, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },
 ];
@@ -46,6 +48,7 @@ const MOBILE_BOTTOM_TABS = [
 const QUICK_PAGES = [
   { label: 'Daily Check-in', sub: 'Mood, energy, and notes', to: '/check-in' },
   { label: 'Journal', sub: 'Personal pages & writing', to: '/journal' },
+  { label: 'Lunara', sub: 'A quiet moment with your companion', to: '/lunara' },
   { label: 'Bhagavad Gita Wisdom', sub: 'Verses, Sanskrit & learnings', to: '/wisdom' },
   { label: 'Calendar', sub: 'Revisit past days', to: '/calendar' },
   { label: 'Insights', sub: 'Wellbeing patterns', to: '/insights' },
@@ -183,7 +186,7 @@ export const AppLayout: React.FC = () => {
     navigate('/login', { replace: true });
   };
 
-  const isMoreRouteActive = ['/calendar', '/insights', '/notifications', '/settings'].some((r) =>
+  const isMoreRouteActive = ['/calendar', '/insights', '/lunara', '/notifications', '/settings'].some((r) =>
     location.pathname.startsWith(r)
   );
 
@@ -209,7 +212,7 @@ export const AppLayout: React.FC = () => {
               </div>
             </NavLink>
 
-            {/* All 8 Navigation Destinations */}
+            {/* Primary Navigation Destinations */}
             <nav aria-label="Primary navigation" className="mt-6 space-y-1">
               {DESKTOP_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -681,6 +684,7 @@ export const AppLayout: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2.5">
               {[
+                { to: '/lunara', label: 'Lunara', icon: Sparkles, bg: 'bg-[var(--surface-lavender)]', text: 'text-[var(--lavender-strong)]' },
                 { to: '/calendar', label: 'Calendar', icon: CalendarDays, bg: 'bg-[var(--surface-blue)]', text: 'text-[var(--blue-strong)]' },
                 { to: '/insights', label: 'Insights', icon: BarChart3, bg: 'bg-[var(--surface-teal)]', text: 'text-[var(--teal-strong)]' },
                 {

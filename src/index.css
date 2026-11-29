@@ -172,6 +172,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+.lunara-message-enter {
+  display: inline-block;
+  animation: lunara-message-enter 240ms ease-out both;
+}
+
+@keyframes lunara-message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

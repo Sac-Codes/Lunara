@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { AuthFailureDiagnostic } from '../lib/authDiagnostics';
 import { mockAuthService } from '../lib/mockAuth';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import { authService } from '../services/authService';
@@ -15,6 +16,7 @@ import type { AuthUser } from '../types/lunara';
 export interface AuthActionResult {
   ok: boolean;
   error?: string;
+  diagnostic?: AuthFailureDiagnostic;
 }
 
 export interface SignUpActionResult extends AuthActionResult {
@@ -58,6 +60,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hydrationSeqRef = useRef(0);
   const inFlightUserIdRef = useRef<string | null>(null);
   const inFlightPromiseRef = useRef<Promise<AuthUser | null> | null>(null);
+  const lastHydrationFailureRef = useRef<{
+    message: string;
+    diagnostic?: AuthFailureDiagnostic;
+  } | null>(null);
   const userRef = useRef<AuthUser | null>(null);
   const mountedRef = useRef(true);
 
@@ -89,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const seq = ++hydrationSeqRef.current;
+      lastHydrationFailureRef.current = null;
       const run = (async () => {
         const result = await authService.getSessionUserWithRole();
 
@@ -97,6 +104,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (!result.ok) {
+          lastHydrationFailureRef.current = {
+            message: result.error.message,
+            diagnostic: result.error.diagnostic,
+          };
           setUser(null);
           setIsLoading(false);
           return null;
@@ -108,6 +119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return null;
         }
 
+        lastHydrationFailureRef.current = null;
         setUser(result.data);
         setIsLoading(false);
         return result.data;
@@ -245,17 +257,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const result = await authService.signIn(email, password);
       if (!result.ok) {
         setIsLoading(false);
-        return { ok: false, error: result.error.message };
+        return {
+          ok: false,
+          error: result.error.message,
+          diagnostic: result.error.diagnostic,
+        };
       }
 
       updateRememberedEmail(result.data.user.email ?? email.trim().toLowerCase(), remember);
       const hydratedUser = await hydrateSupabaseUser(result.data.user.id);
       if (!hydratedUser || hydratedUser.id !== result.data.user.id) {
+        const hydrationFailure = lastHydrationFailureRef.current;
+        const isTransportFailure =
+          hydrationFailure?.diagnostic &&
+          hydrationFailure.diagnostic.category !== 'http_auth_error' &&
+          hydrationFailure.diagnostic.category !== 'unknown_error';
         setUser(null);
         setIsLoading(false);
         return {
           ok: false,
-          error: 'Your session could not be verified. Please try signing in again.',
+          error: isTransportFailure
+            ? hydrationFailure.message
+            : 'Your session could not be verified. Please try signing in again.',
+          diagnostic: hydrationFailure?.diagnostic,
         };
       }
       return { ok: true };
@@ -278,7 +302,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const result = await authService.signUp(email, password, displayName);
       if (!result.ok) {
-        return { ok: false, error: result.error.message };
+        return {
+          ok: false,
+          error: result.error.message,
+          diagnostic: result.error.diagnostic,
+        };
       }
 
       if (result.data.session && result.data.user) {
@@ -286,11 +314,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(true);
         const hydratedUser = await hydrateSupabaseUser(result.data.user.id);
         if (!hydratedUser || hydratedUser.id !== result.data.user.id) {
+          const hydrationFailure = lastHydrationFailureRef.current;
           setUser(null);
           setIsLoading(false);
           return {
             ok: false,
             error: 'Your account was created, but its profile could not be verified. Please sign in after confirmation.',
+            diagnostic: hydrationFailure?.diagnostic,
           };
         }
         setIsLoading(false);
@@ -314,7 +344,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const result = await authService.resetPassword(email);
     if (!result.ok) {
-      return { ok: false, error: result.error.message };
+      return {
+        ok: false,
+        error: result.error.message,
+        diagnostic: result.error.diagnostic,
+      };
     }
 
     return { ok: true };

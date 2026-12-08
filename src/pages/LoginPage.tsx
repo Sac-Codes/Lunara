@@ -3,6 +3,10 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Eye,
   EyeOff,
   Info,
@@ -14,10 +18,83 @@ import { TwilightMoonIllustration } from '../components/graphics/LunarArtwork';
 import { Button, IconButton } from '../components/ui/Button';
 import { LunaraMark } from '../components/ui/LunaraMark';
 import { LUNARA_ARTWORK } from '../lib/atmosphere';
+import {
+  formatAuthDiagnosticForDisplay,
+  type AuthFailureDiagnostic,
+} from '../lib/authDiagnostics';
 import { useAuth } from '../providers/AuthProvider';
 import { useLunara } from '../providers/LunaraProvider';
 
 type AuthViewMode = 'signin' | 'signup' | 'forgot';
+
+interface AuthErrorAlertProps {
+  message: string;
+  diagnostic: AuthFailureDiagnostic | null;
+  expanded: boolean;
+  copied: boolean;
+  onToggleExpanded: () => void;
+  onCopyDiagnostics: () => void;
+}
+
+const AuthErrorAlert: React.FC<AuthErrorAlertProps> = ({
+  message,
+  diagnostic,
+  expanded,
+  copied,
+  onToggleExpanded,
+  onCopyDiagnostics,
+}) => (
+  <div
+    role="alert"
+    className="rounded-[14px] bg-[var(--surface-coral)] px-4 py-3 text-xs sm:text-sm text-[var(--coral-strong)]"
+  >
+    <p className="leading-relaxed">{message}</p>
+
+    {diagnostic && (
+      <div className="mt-2.5 pt-2.5 border-t border-current/15">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={onToggleExpanded}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 opacity-85 hover:opacity-100 underline underline-offset-2 cursor-pointer"
+          >
+            {expanded ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+            <span>{expanded ? 'Hide diagnostic details' : 'Diagnostic details'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onCopyDiagnostics}
+            className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 bg-[var(--surface-main)]/65 hover:bg-[var(--surface-main)]/90 text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3 h-3 text-[var(--teal-strong)]" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" />
+                <span>Copy diagnostics</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {expanded && (
+          <pre className="mt-2.5 rounded-[10px] bg-[var(--surface-main)]/90 border border-[var(--border-medium)] p-3 text-[11px] leading-relaxed text-[var(--text-secondary)] font-mono whitespace-pre-wrap break-all max-h-56 overflow-y-auto select-all">
+            {formatAuthDiagnosticForDisplay(diagnostic)}
+          </pre>
+        )}
+      </div>
+    )}
+  </div>
+);
 
 export const LoginPage: React.FC = () => {
   const {
@@ -48,6 +125,9 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [errorDiagnostic, setErrorDiagnostic] = useState<AuthFailureDiagnostic | null>(null);
+  const [diagnosticsExpanded, setDiagnosticsExpanded] = useState(false);
+  const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
   const [signupNotice, setSignupNotice] = useState('');
   const [resetEmail, setResetEmail] = useState(rememberedEmail || '');
   const [resetSubmitting, setResetSubmitting] = useState(false);
@@ -73,19 +153,62 @@ export const LoginPage: React.FC = () => {
     return <Navigate to={safeDestination} replace />;
   }
 
+  const clearErrorState = () => {
+    setErrorMessage('');
+    setErrorDiagnostic(null);
+    setDiagnosticsExpanded(false);
+    setDiagnosticsCopied(false);
+  };
+
   const switchMode = (nextMode: AuthViewMode) => {
     setViewMode(nextMode);
-    setErrorMessage('');
+    clearErrorState();
     setSignupNotice('');
     setResetError('');
     setResetNoticeVisible(false);
+  };
+
+  const handleCopyDiagnostics = async () => {
+    if (!errorDiagnostic) return;
+    const text = formatAuthDiagnosticForDisplay(errorDiagnostic);
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+      setDiagnosticsCopied(true);
+      window.setTimeout(() => setDiagnosticsCopied(false), 2000);
+    } catch {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (ok) {
+          setDiagnosticsCopied(true);
+          window.setTimeout(() => setDiagnosticsCopied(false), 2000);
+          return;
+        }
+      } catch {
+        // Ignore fallback failure and expand details for manual copy.
+      }
+      setDiagnosticsExpanded(true);
+      showToast('Expanded diagnostic details so you can copy them manually.', 'amber');
+    }
   };
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
 
-    setErrorMessage('');
+    clearErrorState();
     setSubmitting(true);
 
     const result = await signIn(email, password, rememberMe);
@@ -93,6 +216,7 @@ export const LoginPage: React.FC = () => {
 
     if (!result.ok) {
       setErrorMessage(result.error || 'Please check your email and password.');
+      setErrorDiagnostic(result.diagnostic ?? null);
       return;
     }
 
@@ -111,7 +235,7 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     if (submitting) return;
 
-    setErrorMessage('');
+    clearErrorState();
     setSignupNotice('');
 
     if (!password || password.length < 6) {
@@ -130,6 +254,7 @@ export const LoginPage: React.FC = () => {
 
     if (!result.ok) {
       setErrorMessage(result.error || 'Could not create your account. Please try again.');
+      setErrorDiagnostic(result.diagnostic ?? null);
       return;
     }
 
@@ -148,7 +273,7 @@ export const LoginPage: React.FC = () => {
   const handlePreviewSignIn = async () => {
     if (previewLoading || submitting) return;
 
-    setErrorMessage('');
+    clearErrorState();
     setPreviewLoading(true);
     const result = await signInPreview();
     setPreviewLoading(false);
@@ -400,12 +525,14 @@ export const LoginPage: React.FC = () => {
                 </div>
 
                 {errorMessage && (
-                  <div
-                    role="alert"
-                    className="rounded-[14px] bg-[var(--surface-coral)] px-4 py-3 text-xs sm:text-sm text-[var(--coral-strong)]"
-                  >
-                    {errorMessage}
-                  </div>
+                  <AuthErrorAlert
+                    message={errorMessage}
+                    diagnostic={errorDiagnostic}
+                    expanded={diagnosticsExpanded}
+                    copied={diagnosticsCopied}
+                    onToggleExpanded={() => setDiagnosticsExpanded((prev) => !prev)}
+                    onCopyDiagnostics={handleCopyDiagnostics}
+                  />
                 )}
 
                 <Button
@@ -578,12 +705,14 @@ export const LoginPage: React.FC = () => {
                 </div>
 
                 {errorMessage && (
-                  <div
-                    role="alert"
-                    className="rounded-[14px] bg-[var(--surface-coral)] px-4 py-3 text-xs sm:text-sm text-[var(--coral-strong)]"
-                  >
-                    {errorMessage}
-                  </div>
+                  <AuthErrorAlert
+                    message={errorMessage}
+                    diagnostic={errorDiagnostic}
+                    expanded={diagnosticsExpanded}
+                    copied={diagnosticsCopied}
+                    onToggleExpanded={() => setDiagnosticsExpanded((prev) => !prev)}
+                    onCopyDiagnostics={handleCopyDiagnostics}
+                  />
                 )}
 
                 {signupNotice && (

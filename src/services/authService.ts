@@ -1,9 +1,18 @@
 import type { Session, User } from '@supabase/supabase-js';
+import {
+  buildAuthFailureDiagnostic,
+  clearLastObservedFetchFailure,
+  consumeRecentObservedFetchFailure,
+  getHelpfulAuthErrorMessage,
+  logAuthDiagnostic,
+  sanitizeDiagnosticText,
+  type AuthFlowStage,
+} from '../lib/authDiagnostics';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import type { AuthUser, UserRole } from '../types/lunara';
 import { profileService } from './profileService';
 import { roleService } from './roleService';
-import { fail, ok, type ServiceResult } from './serviceHelpers';
+import { fail, ok, type ServiceErrorCode, type ServiceResult } from './serviceHelpers';
 
 export interface SignInResult {
   user: User;
@@ -86,7 +95,37 @@ function sanitizeAuthErrorMessage(message?: string): string {
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Too many attempts. Please wait a moment and try again.';
   }
-  return message;
+  return sanitizeDiagnosticText(message);
+}
+
+function buildAndLogAuthFailure<T = never>(
+  stage: AuthFlowStage,
+  code: ServiceErrorCode,
+  error: unknown,
+  fallbackMessage?: string,
+  fallbackCode?: string | null
+): ServiceResult<T> {
+  const observedFetch = consumeRecentObservedFetchFailure();
+  const diagnostic = buildAuthFailureDiagnostic({
+    stage,
+    error,
+    observedFetch,
+    fallbackCode,
+  });
+  logAuthDiagnostic(diagnostic);
+
+  const rawMessage =
+    fallbackMessage ??
+    (error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : undefined);
+
+  const sanitizedFallback = sanitizeAuthErrorMessage(rawMessage);
+  const message = getHelpfulAuthErrorMessage(diagnostic, sanitizedFallback);
+  return fail(code, message, undefined, diagnostic);
 }
 
 export const authService = {
@@ -102,22 +141,30 @@ export const authService = {
     const clientResult = requireConfiguredClient();
     if (!clientResult.ok) return clientResult;
 
-    const { data, error } = await clientResult.data.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
-    });
+    clearLastObservedFetchFailure();
 
-    if (error || !data.user || !data.session) {
-      return fail(
-        'UNAUTHENTICATED',
-        sanitizeAuthErrorMessage(error?.message)
-      );
+    try {
+      const { data, error } = await clientResult.data.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+
+      if (error || !data.user || !data.session) {
+        return buildAndLogAuthFailure(
+          'signInWithPassword',
+          'UNAUTHENTICATED',
+          error ?? new Error('Authentication succeeded without a valid user or session.')
+        );
+      }
+
+      clearLastObservedFetchFailure();
+      return ok({
+        user: data.user,
+        session: data.session,
+      });
+    } catch (err) {
+      return buildAndLogAuthFailure('signInWithPassword', 'UNAUTHENTICATED', err);
     }
-
-    return ok({
-      user: data.user,
-      session: data.session,
-    });
   },
 
   async signUp(
@@ -138,25 +185,31 @@ export const authService = {
 
     const cleanDisplayName = displayName?.trim() || '';
     const redirectTo = getAuthRedirectUrl('/login');
+    clearLastObservedFetchFailure();
 
-    const { data, error } = await clientResult.data.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: cleanDisplayName ? { display_name: cleanDisplayName } : undefined,
-        ...(redirectTo ? { emailRedirectTo: redirectTo } : {}),
-      },
-    });
+    try {
+      const { data, error } = await clientResult.data.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          data: cleanDisplayName ? { display_name: cleanDisplayName } : undefined,
+          ...(redirectTo ? { emailRedirectTo: redirectTo } : {}),
+        },
+      });
 
-    if (error) {
-      return fail('VALIDATION_ERROR', sanitizeAuthErrorMessage(error.message));
+      if (error) {
+        return buildAndLogAuthFailure('signUp', 'VALIDATION_ERROR', error);
+      }
+
+      clearLastObservedFetchFailure();
+      return ok({
+        user: data.user,
+        session: data.session,
+        requiresEmailConfirmation: Boolean(data.user && !data.session),
+      });
+    } catch (err) {
+      return buildAndLogAuthFailure('signUp', 'VALIDATION_ERROR', err);
     }
-
-    return ok({
-      user: data.user,
-      session: data.session,
-      requiresEmailConfirmation: Boolean(data.user && !data.session),
-    });
   },
 
   async signOut(): Promise<ServiceResult<void>> {
@@ -181,16 +234,23 @@ export const authService = {
     if (!clientResult.ok) return clientResult;
 
     const redirectTo = getAuthRedirectUrl('/login');
-    const { error } = await clientResult.data.auth.resetPasswordForEmail(
-      cleanEmail,
-      redirectTo ? { redirectTo } : undefined
-    );
+    clearLastObservedFetchFailure();
 
-    if (error) {
-      return fail('DATABASE_ERROR', sanitizeAuthErrorMessage(error.message));
+    try {
+      const { error } = await clientResult.data.auth.resetPasswordForEmail(
+        cleanEmail,
+        redirectTo ? { redirectTo } : undefined
+      );
+
+      if (error) {
+        return buildAndLogAuthFailure('resetPassword', 'DATABASE_ERROR', error);
+      }
+
+      clearLastObservedFetchFailure();
+      return ok(undefined);
+    } catch (err) {
+      return buildAndLogAuthFailure('resetPassword', 'DATABASE_ERROR', err);
     }
-
-    return ok(undefined);
   },
 
   async getSession(): Promise<ServiceResult<Session | null>> {
@@ -214,49 +274,69 @@ export const authService = {
     const clientResult = requireConfiguredClient();
     if (!clientResult.ok) return clientResult;
 
-    const { data, error } = await clientResult.data.auth.getUser();
-    if (error) {
-      return fail('UNAUTHENTICATED', sanitizeAuthErrorMessage(error.message));
+    clearLastObservedFetchFailure();
+
+    try {
+      const { data, error } = await clientResult.data.auth.getUser();
+      if (error) {
+        return buildAndLogAuthFailure('getSessionUserWithRole', 'UNAUTHENTICATED', error);
+      }
+
+      if (!data.user) {
+        return ok(null);
+      }
+
+      const [roleResult, profileResult] = await Promise.all([
+        roleService.getOwnRole(),
+        profileService.getOwnProfile(),
+      ]);
+
+      if (!roleResult.ok) {
+        return buildAndLogAuthFailure(
+          'getSessionUserWithRole',
+          roleResult.error.code,
+          new Error(roleResult.error.details || roleResult.error.message),
+          roleResult.error.message,
+          roleResult.error.code
+        );
+      }
+      if (!profileResult.ok) {
+        return buildAndLogAuthFailure(
+          'getSessionUserWithRole',
+          profileResult.error.code,
+          new Error(profileResult.error.details || profileResult.error.message),
+          profileResult.error.message,
+          profileResult.error.code
+        );
+      }
+      if (!profileResult.data) {
+        return fail(
+          'NOT_FOUND',
+          'Your Lunara profile is missing. Please sign in again or contact support.'
+        );
+      }
+
+      clearLastObservedFetchFailure();
+
+      const resolvedRole: UserRole =
+        roleResult.data === 'admin' ? 'admin' : 'user';
+
+      const email = data.user.email ?? '';
+      const profileDisplayName = profileResult.ok ? profileResult.data?.displayName : undefined;
+      const metadataDisplayName =
+        data.user.user_metadata && typeof data.user.user_metadata === 'object'
+          ? (data.user.user_metadata as Record<string, unknown>).display_name
+          : undefined;
+
+      return ok({
+        id: data.user.id,
+        name: deriveDisplayName(email, profileDisplayName, metadataDisplayName),
+        email,
+        role: resolvedRole,
+        authMode: 'supabase',
+      });
+    } catch (err) {
+      return buildAndLogAuthFailure('getSessionUserWithRole', 'UNAUTHENTICATED', err);
     }
-
-    if (!data.user) {
-      return ok(null);
-    }
-
-    const [roleResult, profileResult] = await Promise.all([
-      roleService.getOwnRole(),
-      profileService.getOwnProfile(),
-    ]);
-
-    if (!roleResult.ok) {
-      return roleResult;
-    }
-    if (!profileResult.ok) {
-      return profileResult;
-    }
-    if (!profileResult.data) {
-      return fail(
-        'NOT_FOUND',
-        'Your Lunara profile is missing. Please sign in again or contact support.'
-      );
-    }
-
-    const resolvedRole: UserRole =
-      roleResult.data === 'admin' ? 'admin' : 'user';
-
-    const email = data.user.email ?? '';
-    const profileDisplayName = profileResult.ok ? profileResult.data?.displayName : undefined;
-    const metadataDisplayName =
-      data.user.user_metadata && typeof data.user.user_metadata === 'object'
-        ? (data.user.user_metadata as Record<string, unknown>).display_name
-        : undefined;
-
-    return ok({
-      id: data.user.id,
-      name: deriveDisplayName(email, profileDisplayName, metadataDisplayName),
-      email,
-      role: resolvedRole,
-      authMode: 'supabase',
-    });
   },
 };

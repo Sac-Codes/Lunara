@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../types/database';
+import { createDiagnosticSupabaseFetch } from './authDiagnostics';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
 const supabasePublishableKey =
@@ -40,6 +41,9 @@ export function getSupabaseClient(): SupabaseClient<Database> | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+      },
+      global: {
+        fetch: createDiagnosticSupabaseFetch(),
       },
     });
   }

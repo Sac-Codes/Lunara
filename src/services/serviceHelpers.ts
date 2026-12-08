@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AuthFailureDiagnostic } from '../lib/authDiagnostics';
 import { getSupabaseClient } from '../lib/supabase';
 import type { Database } from '../types/database';
 
@@ -14,6 +15,7 @@ export interface ServiceError {
   code: ServiceErrorCode;
   message: string;
   details?: string;
+  diagnostic?: AuthFailureDiagnostic;
 }
 
 export type ServiceResult<T> =
@@ -27,9 +29,18 @@ export function ok<T>(data: T): ServiceResult<T> {
 export function fail<T = never>(
   code: ServiceErrorCode,
   message: string,
-  details?: string
+  details?: string,
+  diagnostic?: AuthFailureDiagnostic
 ): ServiceResult<T> {
-  return { ok: false, error: { code, message, details } };
+  return {
+    ok: false,
+    error: {
+      code,
+      message,
+      details,
+      ...(diagnostic ? { diagnostic } : {}),
+    },
+  };
 }
 
 /**

@@ -346,6 +346,11 @@ export interface Database {
           notify_gentle_reminders: boolean;
           notify_admin_messages: boolean;
           notify_announcements: boolean;
+          push_morning_enabled: boolean;
+          push_affirmation_enabled: boolean;
+          push_morning_time: string;
+          push_affirmation_time: string;
+          timezone: string;
           created_at: string;
           updated_at: string;
         };
@@ -358,6 +363,11 @@ export interface Database {
           notify_gentle_reminders?: boolean;
           notify_admin_messages?: boolean;
           notify_announcements?: boolean;
+          push_morning_enabled?: boolean;
+          push_affirmation_enabled?: boolean;
+          push_morning_time?: string;
+          push_affirmation_time?: string;
+          timezone?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -370,8 +380,211 @@ export interface Database {
           notify_gentle_reminders?: boolean;
           notify_admin_messages?: boolean;
           notify_announcements?: boolean;
+          push_morning_enabled?: boolean;
+          push_affirmation_enabled?: boolean;
+          push_morning_time?: string;
+          push_affirmation_time?: string;
+          timezone?: string;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      push_subscriptions: {
+        Row: {
+          id: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          permission_state: 'granted' | 'denied' | 'default';
+          status: 'active' | 'expired' | 'revoked' | 'invalid';
+          device_label: string;
+          is_pwa: boolean;
+          user_agent_summary: string;
+          rotation_token_hash: string | null;
+          last_seen_at: string;
+          last_delivered_at: string | null;
+          last_error_status: number | null;
+          last_error_message: string | null;
+          failed_count: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          permission_state?: 'granted' | 'denied' | 'default';
+          status?: 'active' | 'expired' | 'revoked' | 'invalid';
+          device_label?: string;
+          is_pwa?: boolean;
+          user_agent_summary?: string;
+          rotation_token_hash?: string | null;
+          last_seen_at?: string;
+          last_delivered_at?: string | null;
+          last_error_status?: number | null;
+          last_error_message?: string | null;
+          failed_count?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          endpoint?: string;
+          p256dh?: string;
+          auth?: string;
+          permission_state?: 'granted' | 'denied' | 'default';
+          status?: 'active' | 'expired' | 'revoked' | 'invalid';
+          device_label?: string;
+          is_pwa?: boolean;
+          user_agent_summary?: string;
+          rotation_token_hash?: string | null;
+          last_seen_at?: string;
+          last_delivered_at?: string | null;
+          last_error_status?: number | null;
+          last_error_message?: string | null;
+          failed_count?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      push_dispatches: {
+        Row: {
+          id: string;
+          idempotency_key: string;
+          kind: 'morning_message' | 'daily_affirmation' | 'admin_message';
+          target_user_id: string;
+          actor_user_id: string | null;
+          sender_name: string;
+          title: string;
+          body: string;
+          target_url: string;
+          local_date: string | null;
+          content_key: string | null;
+          notification_id: string | null;
+          status:
+            | 'queued'
+            | 'attempted'
+            | 'accepted'
+            | 'partial'
+            | 'failed'
+            | 'skipped_no_subscription'
+            | 'skipped_disabled';
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          idempotency_key: string;
+          kind: 'morning_message' | 'daily_affirmation' | 'admin_message';
+          target_user_id: string;
+          actor_user_id?: string | null;
+          sender_name: string;
+          title: string;
+          body: string;
+          target_url?: string;
+          local_date?: string | null;
+          content_key?: string | null;
+          notification_id?: string | null;
+          status?:
+            | 'queued'
+            | 'attempted'
+            | 'accepted'
+            | 'partial'
+            | 'failed'
+            | 'skipped_no_subscription'
+            | 'skipped_disabled';
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          idempotency_key?: string;
+          kind?: 'morning_message' | 'daily_affirmation' | 'admin_message';
+          target_user_id?: string;
+          actor_user_id?: string | null;
+          sender_name?: string;
+          title?: string;
+          body?: string;
+          target_url?: string;
+          local_date?: string | null;
+          content_key?: string | null;
+          notification_id?: string | null;
+          status?:
+            | 'queued'
+            | 'attempted'
+            | 'accepted'
+            | 'partial'
+            | 'failed'
+            | 'skipped_no_subscription'
+            | 'skipped_disabled';
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      push_delivery_attempts: {
+        Row: {
+          id: string;
+          dispatch_id: string;
+          subscription_id: string | null;
+          user_id: string;
+          attempt_number: number;
+          status:
+            | 'queued'
+            | 'attempted'
+            | 'accepted_by_push_service'
+            | 'failed_retryable'
+            | 'failed_permanent'
+            | 'subscription_expired';
+          http_status: number | null;
+          error_code: string | null;
+          error_message: string | null;
+          attempted_at: string;
+          accepted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          dispatch_id: string;
+          subscription_id?: string | null;
+          user_id: string;
+          attempt_number?: number;
+          status:
+            | 'queued'
+            | 'attempted'
+            | 'accepted_by_push_service'
+            | 'failed_retryable'
+            | 'failed_permanent'
+            | 'subscription_expired';
+          http_status?: number | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          attempted_at?: string;
+          accepted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          dispatch_id?: string;
+          subscription_id?: string | null;
+          user_id?: string;
+          attempt_number?: number;
+          status?:
+            | 'queued'
+            | 'attempted'
+            | 'accepted_by_push_service'
+            | 'failed_retryable'
+            | 'failed_permanent'
+            | 'subscription_expired';
+          http_status?: number | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          attempted_at?: string;
+          accepted_at?: string | null;
         };
         Relationships: [];
       };
@@ -440,6 +653,34 @@ export interface Database {
           p_start_date?: string | null;
           p_end_date?: string | null;
           p_confirm_journals?: boolean;
+        };
+        Returns: Json;
+      };
+      register_push_subscription: {
+        Args: {
+          p_endpoint: string;
+          p_p256dh: string;
+          p_auth: string;
+          p_device_label?: string;
+          p_is_pwa?: boolean;
+          p_user_agent_summary?: string;
+          p_timezone?: string | null;
+        };
+        Returns: Json;
+      };
+      rotate_push_subscription: {
+        Args: {
+          p_old_endpoint: string;
+          p_new_endpoint: string;
+          p_new_p256dh: string;
+          p_new_auth: string;
+          p_rotation_token: string;
+        };
+        Returns: Json;
+      };
+      admin_get_user_push_status: {
+        Args: {
+          p_target_user_id: string;
         };
         Returns: Json;
       };

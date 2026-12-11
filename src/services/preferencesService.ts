@@ -1,5 +1,9 @@
 import type { Database } from '../types/database';
-import type { NotificationPreferences, ThemeMode } from '../types/lunara';
+import type {
+  NotificationPreferences,
+  ScheduledPushPreferences,
+  ThemeMode,
+} from '../types/lunara';
 import {
   mapSupabaseError,
   ok,
@@ -13,7 +17,17 @@ export interface BackendUserPreferences {
   themeMode: ThemeMode;
   favoriteAffirmationIds: string[];
   notificationPrefs: NotificationPreferences;
+  scheduledPushPrefs: ScheduledPushPreferences;
   updatedAt: string;
+}
+
+function getBrowserTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz && tz.trim() ? tz.trim() : 'UTC';
+  } catch {
+    return 'UTC';
+  }
 }
 
 function mapRowToPreferences(row: PreferencesRow): BackendUserPreferences {
@@ -27,6 +41,13 @@ function mapRowToPreferences(row: PreferencesRow): BackendUserPreferences {
       adminMessages: row.notify_admin_messages,
       announcements: row.notify_announcements,
     },
+    scheduledPushPrefs: {
+      morningMessageEnabled: row.push_morning_enabled ?? true,
+      dailyAffirmationEnabled: row.push_affirmation_enabled ?? true,
+      morningMessageTime: row.push_morning_time || '08:30',
+      dailyAffirmationTime: row.push_affirmation_time || '19:00',
+      timezone: row.timezone || getBrowserTimezone(),
+    },
     updatedAt: row.updated_at,
   };
 }
@@ -35,6 +56,7 @@ export interface UpdatePreferencesInput {
   themeMode?: ThemeMode;
   favoriteAffirmationIds?: string[];
   notificationPrefs?: Partial<NotificationPreferences>;
+  scheduledPushPrefs?: Partial<ScheduledPushPreferences>;
 }
 
 export const preferencesService = {
@@ -75,6 +97,24 @@ export const preferencesService = {
       if (np.gentleReminders !== undefined) payload.notify_gentle_reminders = np.gentleReminders;
       if (np.adminMessages !== undefined) payload.notify_admin_messages = np.adminMessages;
       if (np.announcements !== undefined) payload.notify_announcements = np.announcements;
+    }
+    if (patch.scheduledPushPrefs) {
+      const sp = patch.scheduledPushPrefs;
+      if (sp.morningMessageEnabled !== undefined) {
+        payload.push_morning_enabled = sp.morningMessageEnabled;
+      }
+      if (sp.dailyAffirmationEnabled !== undefined) {
+        payload.push_affirmation_enabled = sp.dailyAffirmationEnabled;
+      }
+      if (sp.morningMessageTime !== undefined) {
+        payload.push_morning_time = sp.morningMessageTime;
+      }
+      if (sp.dailyAffirmationTime !== undefined) {
+        payload.push_affirmation_time = sp.dailyAffirmationTime;
+      }
+      if (sp.timezone !== undefined && sp.timezone.trim()) {
+        payload.timezone = sp.timezone.trim().slice(0, 80);
+      }
     }
 
     const { data, error } = await client

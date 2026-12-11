@@ -1,5 +1,12 @@
 import type { Database, Json } from '../types/database';
-import type { AdminUserPrototype, CheckInEntry, JournalEntry, MoodId, UserRole } from '../types/lunara';
+import type {
+  AdminUserPrototype,
+  AdminUserPushStatus,
+  CheckInEntry,
+  JournalEntry,
+  MoodId,
+  UserRole,
+} from '../types/lunara';
 import {
   fail,
   mapSupabaseError,
@@ -548,5 +555,29 @@ export const adminService = {
       preferredWindow: profile.preferred_check_in_time,
     }));
     return ok({ users, total: count ?? users.length });
+  },
+
+  async getUserPushStatus(targetUserId: string): Promise<ServiceResult<AdminUserPushStatus>> {
+    if (!USER_ID_PATTERN.test(targetUserId)) {
+      return fail('VALIDATION_ERROR', 'A valid target user ID is required.');
+    }
+
+    const auth = await requireAdmin();
+    if (!auth.ok) return auth;
+
+    const { data, error } = await auth.data.client.rpc('admin_get_user_push_status', {
+      p_target_user_id: targetUserId,
+    });
+    if (error) return mapSupabaseError(error);
+
+    if (!isJsonObject(data)) {
+      return fail('DATABASE_ERROR', 'Invalid push availability response.');
+    }
+
+    return ok({
+      hasActiveSubscription: Boolean(data.hasActiveSubscription),
+      activeDeviceCount: isNumber(data.activeDeviceCount) ? data.activeDeviceCount : 0,
+      totalDeviceCount: isNumber(data.totalDeviceCount) ? data.totalDeviceCount : 0,
+    });
   },
 };

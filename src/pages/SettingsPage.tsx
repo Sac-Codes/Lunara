@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bell,
+  BellOff,
+  BellRing,
+  CheckCircle2,
   Download,
   Info,
   KeyRound,
@@ -9,6 +13,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   Shield,
   Sliders,
   Sparkles,
@@ -53,6 +58,13 @@ export const SettingsPage: React.FC = () => {
     clearAllData,
     notificationPrefs,
     updateNotificationPrefs,
+    scheduledPushPrefs,
+    updateScheduledPushPrefs,
+    devicePushStatus,
+    devicePushBusy,
+    refreshDevicePushStatus,
+    enableDevicePush,
+    disableCurrentDevicePush,
     showToast,
   } = useLunara();
   const { user, isAdmin, logout } = useAuth();
@@ -323,15 +335,234 @@ export const SettingsPage: React.FC = () => {
                 />
               </div>
 
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-lg font-medium text-[var(--text-primary)]">
+                      Device push notifications
+                    </h3>
+                    <p className="mt-0.5 text-xs sm:text-sm text-[var(--text-secondary)]">
+                      Receive gentle daily check-in greetings and affirmations even when Lunara is closed.
+                    </p>
+                  </div>
+
+                  {(() => {
+                    const badgeMap = {
+                      enabled: {
+                        label: 'Enabled',
+                        classes: 'bg-[var(--surface-teal)] text-[var(--teal-strong)]',
+                        Icon: CheckCircle2,
+                      },
+                      not_enabled: {
+                        label: 'Not enabled',
+                        classes: 'bg-[var(--surface-lavender)] text-[var(--lavender-strong)]',
+                        Icon: Bell,
+                      },
+                      permission_denied: {
+                        label: 'Permission denied',
+                        classes: 'bg-[var(--surface-coral)] text-[var(--coral-strong)]',
+                        Icon: BellOff,
+                      },
+                      unsupported: {
+                        label: 'Unsupported',
+                        classes: 'bg-[var(--surface-secondary)] text-[var(--text-muted)]',
+                        Icon: Info,
+                      },
+                      needs_attention: {
+                        label: 'Needs attention',
+                        classes: 'bg-[var(--surface-amber)] text-[var(--amber-strong)]',
+                        Icon: AlertTriangle,
+                      },
+                    } as const;
+                    const badge = badgeMap[devicePushStatus.status];
+                    const BadgeIcon = badge.Icon;
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium shrink-0 ${badge.classes}`}
+                      >
+                        <BadgeIcon className="w-3.5 h-3.5" />
+                        <span>{badge.label}</span>
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                <div className="rounded-[18px] bg-[var(--surface-lavender)]/45 border border-[var(--border-subtle)] p-4 sm:p-5 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <BellRing className="w-4 h-4 text-[var(--lavender-strong)] shrink-0 mt-0.5" />
+                    <div className="space-y-1 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                      <p>
+                        {dataMode !== 'authenticated'
+                          ? 'Preview mode uses local browser data only. Sign in with a Lunara account to register device push notifications.'
+                          : devicePushStatus.reason}
+                      </p>
+                      {dataMode === 'authenticated' && devicePushStatus.activeDevices.length > 0 && (
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Active devices registered on this account: {devicePushStatus.activeDevices.length}
+                          {devicePushStatus.currentDeviceRegistered ? ' (including this browser)' : ''}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {dataMode === 'authenticated' && (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      {devicePushStatus.status === 'enabled' ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={devicePushBusy}
+                          onClick={() => void disableCurrentDevicePush()}
+                        >
+                          Turn off on this device
+                        </Button>
+                      ) : devicePushStatus.canSubscribe ? (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          loading={devicePushBusy}
+                          onClick={() => void enableDevicePush()}
+                          leftIcon={<Bell className="w-3.5 h-3.5" />}
+                        >
+                          {devicePushStatus.status === 'needs_attention'
+                            ? 'Refresh push setup'
+                            : 'Enable device notifications'}
+                        </Button>
+                      ) : null}
+
+                      {devicePushStatus.status !== 'unsupported' && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={devicePushBusy}
+                          onClick={() => void refreshDevicePushStatus()}
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Check status
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Scheduled Notification Preferences (Morning Message & Daily Affirmation only) */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Scheduled daily notifications
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Local timezone: {scheduledPushPrefs.timezone}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[18px] bg-[var(--surface-secondary)] p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-[var(--text-primary)]">
+                        Morning Message
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        One gentle morning greeting per day from Lunara
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <input
+                        type="time"
+                        aria-label="Morning message time"
+                        disabled={!scheduledPushPrefs.morningMessageEnabled}
+                        value={scheduledPushPrefs.morningMessageTime}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            void updateScheduledPushPrefs({ morningMessageTime: e.target.value });
+                          }
+                        }}
+                        className="min-h-[36px] rounded-[10px] bg-[var(--surface-main)] border border-[var(--border-subtle)] px-2.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="Morning Message"
+                        aria-checked={scheduledPushPrefs.morningMessageEnabled}
+                        onClick={() =>
+                          void updateScheduledPushPrefs({
+                            morningMessageEnabled: !scheduledPushPrefs.morningMessageEnabled,
+                          })
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                          scheduledPushPrefs.morningMessageEnabled
+                            ? 'bg-[#795D96] dark:bg-[#B18ACD]'
+                            : 'bg-[var(--surface-main)] border border-[var(--border-medium)]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                            scheduledPushPrefs.morningMessageEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[18px] bg-[var(--surface-secondary)] p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-[var(--text-primary)]">
+                        Daily Affirmation
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                        One calm, supportive affirmation reminder per day
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <input
+                        type="time"
+                        aria-label="Daily affirmation time"
+                        disabled={!scheduledPushPrefs.dailyAffirmationEnabled}
+                        value={scheduledPushPrefs.dailyAffirmationTime}
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            void updateScheduledPushPrefs({ dailyAffirmationTime: e.target.value });
+                          }
+                        }}
+                        className="min-h-[36px] rounded-[10px] bg-[var(--surface-main)] border border-[var(--border-subtle)] px-2.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="Daily Affirmation"
+                        aria-checked={scheduledPushPrefs.dailyAffirmationEnabled}
+                        onClick={() =>
+                          void updateScheduledPushPrefs({
+                            dailyAffirmationEnabled: !scheduledPushPrefs.dailyAffirmationEnabled,
+                          })
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                          scheduledPushPrefs.dailyAffirmationEnabled
+                            ? 'bg-[#795D96] dark:bg-[#B18ACD]'
+                            : 'bg-[var(--surface-main)] border border-[var(--border-medium)]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                            scheduledPushPrefs.dailyAffirmationEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
                 <div className="text-xs font-medium text-[var(--text-secondary)]">
-                  Affirmations, Wisdom &amp; Notification visibility
+                  Affirmations &amp; Home visibility
                 </div>
                 {(
                   [
                     { key: 'affirmations', label: 'Daily gentle affirmations on Home & Check-in' },
                     { key: 'dailyWisdom', label: 'Daily Bhagavad Gita wisdom snippet on Home' },
-                    { key: 'adminMessages', label: 'Workspace facilitator notes in Inbox' },
                     { key: 'announcements', label: 'Workspace updates & announcements' },
                   ] as const
                 ).map((item) => {

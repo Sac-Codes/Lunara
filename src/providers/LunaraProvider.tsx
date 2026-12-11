@@ -19,10 +19,17 @@ import { journalService } from '../services/journalService';
 import { notificationService } from '../services/notificationService';
 import { preferencesService } from '../services/preferencesService';
 import { profileService } from '../services/profileService';
+import {
+  detectBrowserTimezone,
+  getBrowserPushCapability,
+  pushService,
+  type DevicePushStatusSnapshot,
+} from '../services/pushService';
 import { sharedWisdomService } from '../services/sharedWisdomService';
 import { wisdomService } from '../services/wisdomService';
 import { useAuth } from './AuthProvider';
 import type {
+  AdminPushDeliveryResult,
   AdminSystemConfig,
   AdminUserPrototype,
   AffirmationItem,
@@ -34,6 +41,7 @@ import type {
   NotificationCategory,
   NotificationPreferences,
   ReflectionPromptItem,
+  ScheduledPushPreferences,
   ThemeMode,
   UserNotification,
   UserProfile,
@@ -55,6 +63,40 @@ const EMPTY_PROFILE: UserProfile = {
   reminderTime: '20:30',
   showGreetingPrompts: true,
 };
+
+function getDefaultScheduledPushPrefs(): ScheduledPushPreferences {
+  return {
+    morningMessageEnabled: true,
+    dailyAffirmationEnabled: true,
+    morningMessageTime: '08:30',
+    dailyAffirmationTime: '19:00',
+    timezone: detectBrowserTimezone(),
+  };
+}
+
+function getInitialDevicePushStatus(): DevicePushStatusSnapshot {
+  const cap = getBrowserPushCapability();
+  if (!cap.supported) {
+    return {
+      status: 'unsupported',
+      reason: cap.reason,
+      activeDevices: [],
+      currentDeviceRegistered: false,
+      canSubscribe: false,
+      isIOSNeedsInstall: cap.isIOSNeedsInstall,
+    };
+  }
+  return {
+    status: cap.vapidConfigured ? 'not_enabled' : 'needs_attention',
+    reason: cap.vapidConfigured
+      ? 'Enable device notifications to receive gentle reminders or direct notes.'
+      : cap.reason,
+    activeDevices: [],
+    currentDeviceRegistered: false,
+    canSubscribe: cap.vapidConfigured,
+    isIOSNeedsInstall: false,
+  };
+}
 
 interface LunaraContextValue {
   dataMode: LunaraDataMode;
@@ -136,6 +178,13 @@ interface LunaraContextValue {
   unreadNotificationCount: number;
   notificationPrefs: NotificationPreferences;
   updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => Promise<void>;
+  scheduledPushPrefs: ScheduledPushPreferences;
+  updateScheduledPushPrefs: (patch: Partial<ScheduledPushPreferences>) => Promise<void>;
+  devicePushStatus: DevicePushStatusSnapshot;
+  devicePushBusy: boolean;
+  refreshDevicePushStatus: () => Promise<void>;
+  enableDevicePush: () => Promise<boolean>;
+  disableCurrentDevicePush: () => Promise<void>;
   sendNotification: (payload: {
     title: string;
     message: string;
@@ -144,6 +193,15 @@ interface LunaraContextValue {
     targetUserLabel?: string;
     targetUserName?: string;
   }) => Promise<void>;
+  sendAdminDirectPush: (payload: {
+    targetUserId: string;
+    senderName: string;
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    idempotencyKey: string;
+    sendPush: boolean;
+  }) => Promise<AdminPushDeliveryResult>;
   markNotificationRead: (id: string, read?: boolean) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
@@ -225,6 +283,13 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [notificationPrefs, setNotificationPrefs] =
     useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [scheduledPushPrefs, setScheduledPushPrefs] = useState<ScheduledPushPreferences>(() =>
+    getDefaultScheduledPushPrefs()
+  );
+  const [devicePushStatus, setDevicePushStatus] = useState<DevicePushStatusSnapshot>(() =>
+    getInitialDevicePushStatus()
+  );
+  const [devicePushBusy, setDevicePushBusy] = useState(false);
   const [adminUsers, setAdminUsers] = useState<AdminUserPrototype[]>([]);
   const [adminUserCount, setAdminUserCount] = useState(0);
   const [adminUsersLoading, setAdminUsersLoading] = useState(false);
@@ -255,6 +320,8 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAnnouncements([]);
       setNotifications([]);
       setNotificationPrefs(DEFAULT_NOTIFICATION_PREFS);
+      setScheduledPushPrefs(getDefaultScheduledPushPrefs());
+      setDevicePushStatus(getInitialDevicePushStatus());
       setAdminUsers([]);
       setAdminUserCount(0);
       setAdminUsersLoading(true);
@@ -281,11 +348,14 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAnnouncements(DEFAULT_ANNOUNCEMENTS);
       setNotifications([]);
       setNotificationPrefs(DEFAULT_NOTIFICATION_PREFS);
+      setScheduledPushPrefs(getDefaultScheduledPushPrefs());
+      setDevicePushStatus(getInitialDevicePushStatus());
       setAdminUsers([]);
       setAdminUserCount(0);
       setAdminUsersLoading(false);
       setAdminUsersError(null);
       setAuditLogs([]);
+      void pushService.clearLocalSwMetadata();
       if (version === contextVersionRef.current) {
         setHydratedContextKey(targetContextKey);
       }
@@ -315,6 +385,8 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAnnouncements([]);
       setNotifications([]);
       setNotificationPrefs(DEFAULT_NOTIFICATION_PREFS);
+      setScheduledPushPrefs(getDefaultScheduledPushPrefs());
+      setDevicePushStatus(getInitialDevicePushStatus());
       setAdminUsers([]);
       setAdminUserCount(0);
       setAdminUsersLoading(user.role === 'admin');
@@ -357,11 +429,35 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               showGreetingPrompts: profileResult.data.showGreetingPrompts,
             });
           }
+          const serverTimezone = preferencesResult.ok
+            ? preferencesResult.data?.scheduledPushPrefs.timezone
+            : undefined;
+
           if (preferencesResult.ok && preferencesResult.data) {
             setThemeModeState(preferencesResult.data.themeMode);
             setFavoriteAffirmationIds(preferencesResult.data.favoriteAffirmationIds);
             setNotificationPrefs(preferencesResult.data.notificationPrefs);
+            setScheduledPushPrefs(preferencesResult.data.scheduledPushPrefs);
           }
+
+          // Automatically detect & persist user's browser timezone even if push isn't enabled yet,
+          // and silently sync an already-granted push subscription without prompting.
+          void pushService
+            .syncUserTimezoneIfNeeded(serverTimezone)
+            .then((syncedTz) => {
+              if (mountedRef.current && version === contextVersionRef.current && syncedTz) {
+                setScheduledPushPrefs((prev) =>
+                  prev.timezone === syncedTz ? prev : { ...prev, timezone: syncedTz }
+                );
+              }
+              return pushService.syncExistingDevicePushIfGranted(syncedTz ?? serverTimezone);
+            })
+            .then(() => pushService.getDevicePushStatus())
+            .then((pushStatusResult) => {
+              if (mountedRef.current && version === contextVersionRef.current && pushStatusResult.ok) {
+                setDevicePushStatus(pushStatusResult.data);
+              }
+            });
           if (savedWisdomResult.ok) setSavedWisdomIds(savedWisdomResult.data);
           if (affirmationsResult.ok) {
             setAffirmations(affirmationsResult.data);
@@ -454,6 +550,8 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAnnouncements(lunaraStorage.getAnnouncements());
     setNotifications(lunaraStorage.getNotifications());
     setNotificationPrefs(lunaraStorage.getNotificationPrefs());
+    setScheduledPushPrefs(lunaraStorage.getScheduledPushPrefs());
+    setDevicePushStatus(getInitialDevicePushStatus());
     const previewUsers = lunaraStorage.getAdminUsers();
     setAdminUsers(previewUsers);
     setAdminUserCount(previewUsers.length);
@@ -1362,6 +1460,160 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [dataMode, notificationPrefs]
   );
 
+  const updateScheduledPushPrefs = useCallback(
+    async (patch: Partial<ScheduledPushPreferences>) => {
+      const tzPatch: Partial<ScheduledPushPreferences> = {
+        ...patch,
+        timezone: patch.timezone || detectBrowserTimezone(),
+      };
+
+      if (dataMode === 'authenticated') {
+        const previous = scheduledPushPrefs;
+        const next = { ...scheduledPushPrefs, ...tzPatch };
+        setScheduledPushPrefs(next);
+        const result = await preferencesService.upsertOwnPreferences({
+          scheduledPushPrefs: tzPatch,
+        });
+        if (!result.ok) {
+          setScheduledPushPrefs(previous);
+          showToastRef.current(result.error.message, 'amber');
+          throw new Error(result.error.message);
+        }
+        setScheduledPushPrefs(result.data.scheduledPushPrefs);
+        return;
+      }
+
+      if (dataMode !== 'demo') throw new Error('Your personal data is still initializing.');
+      setScheduledPushPrefs((prev) => {
+        const next = { ...prev, ...tzPatch };
+        lunaraStorage.setScheduledPushPrefs(next);
+        return next;
+      });
+    },
+    [dataMode, scheduledPushPrefs]
+  );
+
+  const refreshDevicePushStatus = useCallback(async () => {
+    if (dataMode !== 'authenticated') {
+      setDevicePushStatus(getInitialDevicePushStatus());
+      return;
+    }
+    const result = await pushService.getDevicePushStatus();
+    if (result.ok) {
+      setDevicePushStatus(result.data);
+    }
+  }, [dataMode]);
+
+  const enableDevicePush = useCallback(async (): Promise<boolean> => {
+    if (dataMode !== 'authenticated') {
+      showToastRef.current('Sign in to a real Lunara account to enable device push notifications.', 'amber');
+      return false;
+    }
+    setDevicePushBusy(true);
+    try {
+      const result = await pushService.enableDevicePush();
+      if (!result.ok) {
+        showToastRef.current(result.error.message, 'amber');
+        return false;
+      }
+      setDevicePushStatus(result.data);
+      if (result.data.status === 'enabled') {
+        showToastRef.current('Device notifications enabled for this device.', 'lavender');
+        return true;
+      }
+      if (result.data.status === 'permission_denied') {
+        showToastRef.current('Browser notification permission was denied.', 'amber');
+      }
+      return false;
+    } finally {
+      setDevicePushBusy(false);
+    }
+  }, [dataMode]);
+
+  const disableCurrentDevicePush = useCallback(async () => {
+    if (dataMode !== 'authenticated') return;
+    setDevicePushBusy(true);
+    try {
+      const result = await pushService.disableCurrentDevicePush();
+      if (result.ok) {
+        setDevicePushStatus(result.data);
+        showToastRef.current('Device notifications turned off for this browser.', 'blue');
+      } else {
+        showToastRef.current(result.error.message, 'amber');
+      }
+    } finally {
+      setDevicePushBusy(false);
+    }
+  }, [dataMode]);
+
+  const sendAdminDirectPush = useCallback(
+    async (payload: {
+      targetUserId: string;
+      senderName: string;
+      title: string;
+      message: string;
+      category: NotificationCategory;
+      idempotencyKey: string;
+      sendPush: boolean;
+    }): Promise<AdminPushDeliveryResult> => {
+      if (dataMode === 'authenticated') {
+        const result = await pushService.sendAdminDirectPush({
+          recipientUserId: payload.targetUserId,
+          senderName: payload.senderName,
+          title: payload.title,
+          body: payload.message,
+          category: payload.category,
+          idempotencyKey: payload.idempotencyKey,
+          sendPush: payload.sendPush,
+        });
+        if (!result.ok) {
+          throw new Error(result.error.message);
+        }
+        return result.data;
+      }
+
+      if (dataMode !== 'demo') throw new Error('Your personal data is still initializing.');
+      const item: UserNotification = {
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        title: payload.title.trim(),
+        message: payload.message.trim(),
+        category: payload.category,
+        createdAt: new Date().toISOString(),
+        read: false,
+        sender: payload.senderName.trim() || 'Admin',
+        isPrototype: true,
+      };
+      setNotifications((prev) => {
+        const next = [item, ...prev];
+        lunaraStorage.setNotifications(next);
+        return next;
+      });
+      return {
+        dispatchId: 'demo-local',
+        notificationId: item.id,
+        deduplicated: false,
+        status: 'skipped_no_subscription',
+        attemptedCount: 0,
+        acceptedCount: 0,
+        failedCount: 0,
+        expiredCount: 0,
+      };
+    },
+    [dataMode]
+  );
+
+  useEffect(() => {
+    if (dataMode !== 'authenticated' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string } | null;
+      if (msg?.type === 'LUNARA_PUSH_SUBSCRIPTION_CHANGED') {
+        void pushService.syncExistingDevicePushIfGranted().then(() => refreshDevicePushStatus());
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+  }, [dataMode, refreshDevicePushStatus]);
+
   const unreadNotificationCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications]
@@ -1528,7 +1780,15 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unreadNotificationCount,
       notificationPrefs,
       updateNotificationPrefs,
+      scheduledPushPrefs,
+      updateScheduledPushPrefs,
+      devicePushStatus,
+      devicePushBusy,
+      refreshDevicePushStatus,
+      enableDevicePush,
+      disableCurrentDevicePush,
       sendNotification,
+      sendAdminDirectPush,
       markNotificationRead,
       markAllNotificationsRead,
       deleteNotification,
@@ -1601,7 +1861,15 @@ export const LunaraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unreadNotificationCount,
       notificationPrefs,
       updateNotificationPrefs,
+      scheduledPushPrefs,
+      updateScheduledPushPrefs,
+      devicePushStatus,
+      devicePushBusy,
+      refreshDevicePushStatus,
+      enableDevicePush,
+      disableCurrentDevicePush,
       sendNotification,
+      sendAdminDirectPush,
       markNotificationRead,
       markAllNotificationsRead,
       deleteNotification,

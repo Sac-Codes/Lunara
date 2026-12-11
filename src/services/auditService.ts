@@ -15,7 +15,8 @@ export type AdminAuditAction =
   | 'affirmation_deleted'
   | 'wisdom_created'
   | 'wisdom_updated'
-  | 'wisdom_deleted';
+  | 'wisdom_deleted'
+  | 'admin_push_sent';
 
 export interface AdminAuditLog {
   id: string;

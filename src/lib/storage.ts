@@ -20,6 +20,7 @@ import type {
   JournalEntry,
   NotificationPreferences,
   ReflectionPromptItem,
+  ScheduledPushPreferences,
   ThemeMode,
   UserNotification,
   UserProfile,
@@ -40,6 +41,7 @@ const KEYS = {
   ANNOUNCEMENTS: 'lunara_announcements_v1',
   NOTIFICATIONS: 'lunara_notifications_v1',
   NOTIFICATION_PREFS: 'lunara_notification_prefs_v1',
+  SCHEDULED_PUSH_PREFS: 'lunara_scheduled_push_prefs_v1',
   ADMIN_USERS: 'lunara_admin_users_v1',
   AUDIT_LOGS: 'lunara_audit_logs_v1',
   FAVORITE_AFFIRMATIONS: 'lunara_favorite_affirmations_v1',
@@ -187,6 +189,26 @@ export const lunaraStorage = {
     safeWrite(KEYS.NOTIFICATION_PREFS, prefs);
   },
 
+  getScheduledPushPrefs(): ScheduledPushPreferences {
+    let tz = 'UTC';
+    try {
+      tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      tz = 'UTC';
+    }
+    return {
+      morningMessageEnabled: true,
+      dailyAffirmationEnabled: true,
+      morningMessageTime: '08:30',
+      dailyAffirmationTime: '19:00',
+      timezone: tz,
+      ...safeRead<Partial<ScheduledPushPreferences>>(KEYS.SCHEDULED_PUSH_PREFS, {}),
+    };
+  },
+  setScheduledPushPrefs(prefs: ScheduledPushPreferences): void {
+    safeWrite(KEYS.SCHEDULED_PUSH_PREFS, prefs);
+  },
+
   getAdminUsers(): AdminUserPrototype[] {
     const saved = safeRead<AdminUserPrototype[] | null>(KEYS.ADMIN_USERS, null);
     if (saved && Array.isArray(saved) && saved.length > 0) return saved;
@@ -215,6 +237,7 @@ export const lunaraStorage = {
       window.localStorage.removeItem(KEYS.SAVED_WISDOM);
       window.localStorage.removeItem(KEYS.NOTIFICATIONS);
       window.localStorage.removeItem(KEYS.NOTIFICATION_PREFS);
+      window.localStorage.removeItem(KEYS.SCHEDULED_PUSH_PREFS);
       window.localStorage.removeItem(KEYS.FAVORITE_AFFIRMATIONS);
     } catch {
       // Ignore

@@ -183,6 +183,49 @@ export interface NotificationPreferences {
   announcements: boolean;
 }
 
+export type DeviceNotificationStatus =
+  | 'enabled'
+  | 'not_enabled'
+  | 'permission_denied'
+  | 'unsupported'
+  | 'needs_attention';
+
+export interface ScheduledPushPreferences {
+  morningMessageEnabled: boolean;
+  dailyAffirmationEnabled: boolean;
+  morningMessageTime: string; // HH:mm (24h)
+  dailyAffirmationTime: string; // HH:mm (24h)
+  timezone: string; // IANA timezone
+}
+
+export interface PushSubscriptionSummary {
+  id: string;
+  deviceLabel: string;
+  isPwa: boolean;
+  status: 'active' | 'expired' | 'revoked' | 'invalid';
+  permissionState: 'granted' | 'denied' | 'default';
+  lastSeenAt: string;
+  lastDeliveredAt: string | null;
+  updatedAt: string;
+}
+
+export interface AdminUserPushStatus {
+  hasActiveSubscription: boolean;
+  activeDeviceCount: number;
+  totalDeviceCount: number;
+}
+
+export interface AdminPushDeliveryResult {
+  dispatchId: string;
+  notificationId: string;
+  deduplicated: boolean;
+  status: 'accepted' | 'partial' | 'failed' | 'skipped_no_subscription' | 'skipped_disabled';
+  attemptedCount: number;
+  acceptedCount: number;
+  failedCount: number;
+  expiredCount: number;
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;

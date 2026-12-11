@@ -23,11 +23,17 @@ const ACTION_LABELS: Record<AdminAuditAction, string> = {
   wisdom_created: 'Created wisdom entry',
   wisdom_updated: 'Updated wisdom entry',
   wisdom_deleted: 'Deleted wisdom entry',
+  admin_push_sent: 'Sent direct push',
 };
 
 function getAuditDetails(log: AdminAuditLog): string {
   if (log.resourceType === 'preview' && typeof log.metadata === 'object' && log.metadata !== null && !Array.isArray(log.metadata)) {
     return typeof log.metadata.details === 'string' ? log.metadata.details : '';
+  }
+  if (log.action === 'admin_push_sent' && typeof log.metadata === 'object' && log.metadata !== null && !Array.isArray(log.metadata)) {
+    const sender = typeof log.metadata.senderName === 'string' ? log.metadata.senderName : 'Admin';
+    const category = typeof log.metadata.category === 'string' ? log.metadata.category : 'general';
+    return `Sent ${category} message as "${sender}".`;
   }
   if (log.action === 'user_data_exported' && typeof log.metadata === 'object' && log.metadata !== null && !Array.isArray(log.metadata)) {
     const format = log.metadata.format;

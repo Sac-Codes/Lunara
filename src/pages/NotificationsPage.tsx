@@ -57,6 +57,7 @@ function formatTimeAgo(iso: string): string {
 
 export const NotificationsPage: React.FC = () => {
   const {
+    dataMode,
     notifications,
     unreadNotificationCount,
     markNotificationRead,
@@ -95,11 +96,6 @@ export const NotificationsPage: React.FC = () => {
       desc: 'Quiet, zero-pressure invitation to check in when open.',
     },
     {
-      key: 'adminMessages',
-      label: 'Workspace facilitator notes',
-      desc: 'Receive direct messages sent from your workspace console.',
-    },
-    {
       key: 'announcements',
       label: 'Workspace announcements',
       desc: 'Updates about new Lunara features and spaces.',
@@ -134,12 +130,14 @@ export const NotificationsPage: React.FC = () => {
         }
       />
 
-      <div className="rounded-[18px] bg-[var(--surface-blue)]/70 border border-[var(--border-subtle)] px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--blue-strong)]">
-        <Info className="w-4 h-4 shrink-0 mt-0.5" />
-        <span>
-          Prototype inbox: messages sent from the Admin Console appear here on this browser. Cross-device push delivery will be added with backend integration.
-        </span>
-      </div>
+      {dataMode === 'demo' && (
+        <div className="rounded-[18px] bg-[var(--surface-blue)]/70 border border-[var(--border-subtle)] px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--blue-strong)]">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            Preview inbox: messages sent from the Admin Console appear locally in this browser.
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Notifications Stream */}
